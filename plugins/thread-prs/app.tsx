@@ -184,8 +184,8 @@ function HeaderButton(props: { label: string; icon: "Plus" | "RotateCcw"; onClic
 
 function PullRequestsSection({
   threadId,
-  hideWhenEmpty = false,
-}: ExperimentalThreadInfoProps & { hideWhenEmpty?: boolean }) {
+  quietWhenEmpty = false,
+}: ExperimentalThreadInfoProps & { quietWhenEmpty?: boolean }) {
   const { data } = experimental_useRpcKeyedQuery({
     contract: threadPrsRpcContract,
     method: "pullRequests",
@@ -199,7 +199,6 @@ function PullRequestsSection({
   const prs = data?.[threadId]?.pullRequests ?? [];
   const own = prs.filter((pr) => pr.role !== "mentioned");
   const mentioned = prs.filter((pr) => pr.role === "mentioned");
-  if (hideWhenEmpty && prs.length === 0) return null;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -231,7 +230,8 @@ function PullRequestsSection({
           ))}
         </ul>
       ) : (
-        !linking && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
+        !linking &&
+        !quietWhenEmpty && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
       )}
       {own.length > SHOWN && (
         <button
@@ -265,9 +265,9 @@ function PullRequestsSection({
   );
 }
 
-/** In the card beside the conversation: only for threads that have pull requests. */
+/** In the card beside the conversation: a thread without pull requests shows only the header line. */
 function PullRequestsCardSection(props: ExperimentalThreadContextCardProps) {
-  return <PullRequestsSection {...props} hideWhenEmpty />;
+  return <PullRequestsSection {...props} quietWhenEmpty />;
 }
 
 export default definePluginApp((app) => {
