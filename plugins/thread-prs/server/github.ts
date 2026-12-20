@@ -47,7 +47,28 @@ function runGh(args: string[]): Promise<{ stdout: string; stderr: string; failed
 
 const PR_FIELDS = `number title url state isDraft createdAt
   author { login } headRefName mergeable reviewDecision
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) {
+    checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } }`;
+
+const FAILING = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+const RUNNING = new Set(["IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED"]);
+
+function countChecks(rollup: Json | null): { failing: number; running: number } {
+  const contexts = obj(rollup?.contexts);
+  const rows = [
+    ...((contexts?.checkRunCountsByState as unknown[] | undefined) ?? []),
+    ...((contexts?.statusContextCountsByState as unknown[] | undefined) ?? []),
+  ];
+  let failing = 0;
+  let running = 0;
+  for (const row of rows) {
+    const state = str(obj(row)?.state) ?? "";
+    const count = Number(obj(row)?.count ?? 0);
+    if (FAILING.has(state)) failing += count;
+    else if (RUNNING.has(state)) running += count;
+  }
+  return { failing, running };
+}
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | null =>
@@ -101,6 +122,8 @@ export function statusFromGraphQL(
 ): Omit<PullRequestStatus, "changedAt"> {
   const commit = obj(obj((obj(pr.commits)?.nodes as unknown[] | undefined)?.[0])?.commit);
   const opened = str(pr.createdAt);
+  const rollup = obj(commit?.statusCheckRollup);
+  const counts = countChecks(rollup);
   return {
     prKey: key,
     url: str(pr.url) ?? "",
@@ -109,9 +132,11 @@ export function statusFromGraphQL(
     headRef: str(pr.headRefName),
     openedAt: opened ? Date.parse(opened) : null,
     state: mapState(str(pr.state), pr.isDraft === true),
-    checks: mapChecks(str(obj(commit?.statusCheckRollup)?.state)),
+    checks: mapChecks(str(rollup?.state)),
     review: mapReview(str(pr.reviewDecision)),
     mergeable: mapMergeable(str(pr.mergeable)),
+    failingChecks: counts.failing,
+    runningChecks: counts.running,
     fetchedAt: now,
   };
 }

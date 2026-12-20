@@ -83,6 +83,9 @@ export interface PullRequestStatus {
   checks: ChecksState;
   review: ReviewState;
   mergeable: MergeableState;
+  /** Checks on the head commit that failed, and that are still running. */
+  failingChecks: number;
+  runningChecks: number;
   fetchedAt: Instant;
   /** Last time any field above (besides fetchedAt) changed. */
   changedAt: Instant;

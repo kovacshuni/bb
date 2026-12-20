@@ -92,7 +92,9 @@ export function mergeStatus(
     previous.checks === fetched.checks &&
     previous.review === fetched.review &&
     previous.mergeable === fetched.mergeable &&
-    previous.headRef === fetched.headRef;
+    previous.headRef === fetched.headRef &&
+    previous.failingChecks === fetched.failingChecks &&
+    previous.runningChecks === fetched.runningChecks;
   return same
     ? { status: { ...fetched, changedAt: previous.changedAt }, changed: false }
     : { status: { ...fetched, changedAt: fetched.fetchedAt }, changed: true };

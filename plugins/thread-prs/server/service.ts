@@ -51,6 +51,8 @@ export interface ThreadView {
     checks: PullRequestStatus["checks"] | null;
     review: PullRequestStatus["review"] | null;
     mergeable: PullRequestStatus["mergeable"] | null;
+    failingChecks: number;
+    runningChecks: number;
     standing: ReturnType<typeof standingOf> | null;
   }[];
 }
@@ -97,6 +99,8 @@ export class ThreadPrsService {
             checks: status?.checks ?? null,
             review: status?.review ?? null,
             mergeable: status?.mergeable ?? null,
+            failingChecks: status?.failingChecks ?? 0,
+            runningChecks: status?.runningChecks ?? 0,
             standing: status ? standingOf(status) : null,
           };
         }),

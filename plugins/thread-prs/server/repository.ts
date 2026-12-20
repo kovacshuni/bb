@@ -48,6 +48,8 @@ const MIGRATIONS = [
      thread_id TEXT PRIMARY KEY,
      last_seq  INTEGER NOT NULL
    ) STRICT`,
+  `ALTER TABLE pull_requests ADD COLUMN failing_checks INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE pull_requests ADD COLUMN running_checks INTEGER NOT NULL DEFAULT 0`,
 ];
 
 interface LinkRow {
@@ -72,6 +74,8 @@ interface StatusRow {
   checks: string;
   review: string;
   mergeable: string;
+  failing_checks: number;
+  running_checks: number;
   fetched_at: number;
   changed_at: number;
 }
@@ -98,6 +102,8 @@ const toStatus = (row: StatusRow): PullRequestStatus => ({
   checks: row.checks as ChecksState,
   review: row.review as ReviewState,
   mergeable: row.mergeable as MergeableState,
+  failingChecks: row.failing_checks,
+  runningChecks: row.running_checks,
   fetchedAt: row.fetched_at,
   changedAt: row.changed_at,
 });
@@ -178,12 +184,14 @@ export class SqliteRepository implements Repository {
     this.db
       .prepare(
         `INSERT INTO pull_requests
-           (pr_key, url, title, author, head_ref, opened_at, state, checks, review, mergeable, fetched_at, changed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (pr_key, url, title, author, head_ref, opened_at, state, checks, review, mergeable,
+            failing_checks, running_checks, fetched_at, changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (pr_key) DO UPDATE SET
            url = excluded.url, title = excluded.title, author = excluded.author,
            head_ref = excluded.head_ref, opened_at = excluded.opened_at, state = excluded.state,
            checks = excluded.checks, review = excluded.review, mergeable = excluded.mergeable,
+           failing_checks = excluded.failing_checks, running_checks = excluded.running_checks,
            fetched_at = excluded.fetched_at, changed_at = excluded.changed_at`,
       )
       .run(
@@ -197,6 +205,8 @@ export class SqliteRepository implements Repository {
         s.checks,
         s.review,
         s.mergeable,
+        s.failingChecks,
+        s.runningChecks,
         s.fetchedAt,
         s.changedAt,
       );

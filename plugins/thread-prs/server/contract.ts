@@ -46,6 +46,8 @@ export const threadViewSchema = z
           checks: z.enum(["pending", "passing", "failing", "none"]).nullable(),
           review: z.enum(["required", "approved", "changes_requested", "none"]).nullable(),
           mergeable: z.enum(["clean", "conflicts", "unknown"]).nullable(),
+          failingChecks: z.number(),
+          runningChecks: z.number(),
           standing: standing.nullable(),
         })
         .strict(),

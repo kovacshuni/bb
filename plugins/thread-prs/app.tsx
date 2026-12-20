@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   definePluginApp,
+  experimental_Icon as Icon,
   experimental_InfoSection as InfoSection,
   experimental_THREAD_INFO_SECTION_GROUPS,
   experimental_useRpcKeyedQuery,
@@ -9,86 +10,126 @@ import {
   type ExperimentalThreadContextCardProps,
   type ExperimentalThreadInfoProps,
 } from "@get-bb/plugin-sdk/app";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { threadPrsRpcContract } from "./server/contract.js";
 import type { ThreadView } from "./server/service.js";
 
 type Pr = ThreadView["pullRequests"][number];
 
-const DOT: Record<NonNullable<Pr["standing"]>, string> = {
-  "needs-me": "bg-red-500",
-  "waiting-on-others": "bg-yellow-500",
-  done: "bg-muted-foreground/50",
-};
+const SHOWN = 5;
 
-function whereItStands(pr: Pr): string {
-  if (pr.state === null) return "not fetched yet";
-  if (pr.state === "merged") return "merged";
-  if (pr.state === "closed") return "closed";
-  if (pr.state === "draft") return "draft";
-  if (pr.checks === "failing") return "checks failing";
-  if (pr.review === "changes_requested") return "changes requested";
-  if (pr.mergeable === "conflicts") return "conflicts";
-  if (pr.standing === "needs-me") return "ready to merge";
-  if (pr.checks === "pending") return "checks running";
-  if (pr.review === "required") return "review requested";
-  return "open";
+/** GitHub's PR icon and state color: the only color in the section. */
+function stateIcon(pr: Pr): { name: "GitPullRequest" | "GitPullRequestDraft" | "GitMerge" | "GitPullRequestClosed"; className: string } {
+  switch (pr.state) {
+    case "merged":
+      return { name: "GitMerge", className: "text-purple-600 dark:text-purple-400" };
+    case "closed":
+      return { name: "GitPullRequestClosed", className: "text-muted-foreground" };
+    case "draft":
+      return { name: "GitPullRequestDraft", className: "text-muted-foreground" };
+    default:
+      return { name: "GitPullRequest", className: "text-green-600 dark:text-green-500" };
+  }
+}
+
+/** A few words on where it stands; `strong` when it waits on me. */
+function statusText(pr: Pr): { text: string; strong: boolean } | null {
+  if (pr.state === null) return { text: "loading", strong: false };
+  if (pr.state === "merged" || pr.state === "closed") return null;
+  if (pr.state === "draft") return { text: "draft", strong: true };
+  if (pr.failingChecks > 0 || pr.checks === "failing") {
+    return { text: `${pr.failingChecks || ""} failing`.trim(), strong: true };
+  }
+  if (pr.review === "changes_requested") return { text: "changes requested", strong: true };
+  if (pr.mergeable === "conflicts") return { text: "conflicts", strong: true };
+  if (pr.standing === "needs-me") return { text: "ready to merge", strong: true };
+  if (pr.runningChecks > 0 || pr.checks === "pending") {
+    return { text: `${pr.runningChecks || ""} running`.trim(), strong: false };
+  }
+  if (pr.review === "required") return { text: "in review", strong: false };
+  return null;
 }
 
 function PrRow({ pr, threadId }: { pr: Pr; threadId: string }) {
   const rpc = useRpc<typeof threadPrsRpcContract>();
+  const icon = stateIcon(pr);
+  const status = statusText(pr);
   const fail = (what: string) => () => toast.error(`Could not ${what}.`);
-  const other = pr.role === "ours" ? "mentioned" : "ours";
   return (
-    <li className="group flex min-w-0 items-center gap-2 py-0.5 text-sm">
-      <span
-        className={`size-2 shrink-0 rounded-full ${pr.standing ? DOT[pr.standing] : "bg-muted"}`}
-        aria-hidden
-      />
+    <li className="group/pr relative grid list-none grid-cols-[16px_1fr_auto] gap-x-2.5 rounded-md px-1 py-1.5 hover:bg-muted/50">
+      <Icon name={icon.name} className={`mt-0.5 size-4 ${icon.className}`} />
       <a
         href={pr.url}
         target="_blank"
         rel="noreferrer"
-        className="min-w-0 flex-1 truncate hover:underline"
-        title={[
-          `${pr.repo}#${pr.number}: ${pr.title}`,
-          pr.author ? `by ${pr.author}` : null,
-          pr.reason ? `${pr.decidedBy === "ai" ? "Claude" : pr.decidedBy}: ${pr.reason}` : null,
-        ]
-          .filter(Boolean)
-          .join("\n")}
+        title={pr.title}
+        className="min-w-0 truncate text-[13px] leading-5 text-foreground hover:underline"
       >
-        <span className="text-muted-foreground">{pr.repo.split("/")[1]}#{pr.number}</span> {pr.title}
+        {pr.title || `${pr.repo}#${pr.number}`}
       </a>
-      <span className="shrink-0 text-xs text-muted-foreground">{whereItStands(pr)}</span>
-      <span className="hidden shrink-0 gap-1 group-hover:flex">
-        <button
-          type="button"
-          className="text-xs text-muted-foreground hover:text-foreground"
-          title={other === "ours" ? "This thread works on it" : "This thread only mentions it"}
-          onClick={() =>
-            void rpc
-              .call("setRole", { threadId, prKey: pr.prKey, role: other })
-              .catch(fail("change it"))
-          }
-        >
-          {other === "ours" ? "ours" : "mentioned"}
-        </button>
-        <button
-          type="button"
-          className="text-xs text-muted-foreground hover:text-foreground"
-          title={pr.source === "manual" ? "Unlink" : "Dismiss: never link it to this thread again"}
-          onClick={() =>
-            void rpc.call("unlink", { threadId, prKey: pr.prKey }).catch(fail("remove it"))
-          }
-        >
-          ✕
-        </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Pull request actions"
+            className="row-span-1 grid size-5 place-items-center rounded text-muted-foreground opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/pr:opacity-100 data-[state=open]:opacity-100"
+          >
+            <Icon name="MoreHorizontal" className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => window.open(pr.url, "_blank", "noreferrer")}>
+            Open on GitHub
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => void navigator.clipboard.writeText(pr.url).catch(fail("copy the link"))}
+          >
+            Copy link
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              void rpc
+                .call("setRole", {
+                  threadId,
+                  prKey: pr.prKey,
+                  role: pr.role === "mentioned" ? "ours" : "mentioned",
+                })
+                .catch(fail("change it"))
+            }
+          >
+            {pr.role === "mentioned" ? "Belongs to this thread" : "Only mentioned here"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              void rpc.call("unlink", { threadId, prKey: pr.prKey }).catch(fail("remove it"))
+            }
+          >
+            Remove from this thread
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span className="col-start-2 truncate text-xs text-muted-foreground" title={pr.reason ?? undefined}>
+        {pr.repo.split("/")[1]} #{pr.number}
       </span>
+      {status && (
+        <span
+          className={`col-start-3 justify-self-end whitespace-nowrap text-xs ${status.strong ? "text-foreground" : "text-muted-foreground"}`}
+        >
+          {status.text}
+        </span>
+      )}
     </li>
   );
 }
 
-function LinkField({ threadId }: { threadId: string }) {
+function LinkField({ threadId, onDone }: { threadId: string; onDone: () => void }) {
   const rpc = useRpc<typeof threadPrsRpcContract>();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -98,6 +139,7 @@ function LinkField({ threadId }: { threadId: string }) {
     try {
       await rpc.call("link", { threadId, reference: value.trim() });
       setValue("");
+      onDone();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not link it.");
     } finally {
@@ -106,27 +148,37 @@ function LinkField({ threadId }: { threadId: string }) {
   };
   return (
     <form
-      className="mt-1 flex gap-1"
+      className="mb-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
       <input
+        autoFocus
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="Link a PR: URL or owner/repo#12"
-        className="min-w-0 flex-1 rounded border border-border bg-transparent px-1.5 py-0.5 text-xs"
+        onKeyDown={(event) => event.key === "Escape" && onDone()}
+        placeholder="Paste a PR link or owner/repo#12, then Enter"
+        className="w-full rounded-md border border-border bg-transparent px-2 py-1 text-xs outline-none focus:border-foreground/30"
         disabled={busy}
       />
-      <button
-        type="submit"
-        className="rounded border border-border px-1.5 text-xs disabled:opacity-50"
-        disabled={busy || !value.trim()}
-      >
-        Link
-      </button>
     </form>
+  );
+}
+
+function HeaderButton(props: { label: string; icon: "Plus" | "RotateCcw"; onClick: () => void; busy?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={props.label}
+      aria-label={props.label}
+      disabled={props.busy}
+      onClick={props.onClick}
+      className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+    >
+      <Icon name={props.icon} className={`size-3.5 ${props.busy ? "animate-spin" : ""}`} />
+    </button>
   );
 }
 
@@ -140,13 +192,15 @@ function PullRequestsSection({
     keys: [threadId],
   });
   const rpc = useRpc<typeof threadPrsRpcContract>();
-  const [showMentioned, setShowMentioned] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const view = data?.[threadId];
-  const prs = view?.pullRequests ?? [];
+  const [showAll, setShowAll] = useState(false);
+  const [showMentioned, setShowMentioned] = useState(false);
+  const prs = data?.[threadId]?.pullRequests ?? [];
   const own = prs.filter((pr) => pr.role !== "mentioned");
   const mentioned = prs.filter((pr) => pr.role === "mentioned");
   if (hideWhenEmpty && prs.length === 0) return null;
+
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -157,42 +211,49 @@ function PullRequestsSection({
       setRefreshing(false);
     }
   };
+
+  const shown = showAll ? own : own.slice(0, SHOWN);
   return (
     <InfoSection
       label="Pull requests"
-      count={own.length || undefined}
       trailing={
-        <button
-          type="button"
-          className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-          title="Re-check now: new messages, unsure ones, and every PR's status"
-          disabled={refreshing}
-          onClick={() => void refresh()}
-        >
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </button>
+        <span className="flex items-center gap-0.5">
+          <HeaderButton label="Link a pull request" icon="Plus" onClick={() => setLinking((v) => !v)} />
+          <HeaderButton label="Refresh" icon="RotateCcw" busy={refreshing} onClick={() => void refresh()} />
+        </span>
       }
     >
+      {linking && <LinkField threadId={threadId} onDone={() => setLinking(false)} />}
       {own.length > 0 ? (
-        <ul>
-          {own.map((pr) => (
+        <ul className="m-0 p-0">
+          {shown.map((pr) => (
             <PrRow key={pr.prKey} pr={pr} threadId={threadId} />
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">No pull requests of this thread yet.</p>
+        !linking && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
+      )}
+      {own.length > SHOWN && (
+        <button
+          type="button"
+          className="mt-0.5 px-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => setShowAll((v) => !v)}
+        >
+          {showAll ? "Show less" : "Show more"}
+        </button>
       )}
       {mentioned.length > 0 && (
-        <div className="mt-1">
+        <div className="mt-2 border-t border-border/60 pt-1.5">
           <button
             type="button"
-            className="text-xs text-muted-foreground hover:text-foreground"
+            className="flex items-center gap-1 px-1 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => setShowMentioned((v) => !v)}
           >
-            {showMentioned ? "▾" : "▸"} Mentioned ({mentioned.length})
+            <Icon name="ChevronRight" className={`size-3 transition-transform ${showMentioned ? "rotate-90" : ""}`} />
+            Mentioned in this thread ({mentioned.length})
           </button>
           {showMentioned && (
-            <ul className="opacity-80">
+            <ul className="m-0 mt-1 p-0 opacity-80">
               {mentioned.map((pr) => (
                 <PrRow key={pr.prKey} pr={pr} threadId={threadId} />
               ))}
@@ -200,7 +261,6 @@ function PullRequestsSection({
           )}
         </div>
       )}
-      <LinkField threadId={threadId} />
     </InfoSection>
   );
 }

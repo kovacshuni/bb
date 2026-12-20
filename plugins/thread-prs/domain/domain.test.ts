@@ -88,6 +88,8 @@ const status = (over: Partial<PullRequestStatus>): PullRequestStatus => ({
   checks: "passing",
   review: "required",
   mergeable: "clean",
+  failingChecks: 0,
+  runningChecks: 0,
   fetchedAt: 0,
   changedAt: 0,
   ...over,
