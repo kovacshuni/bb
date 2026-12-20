@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   definePluginApp,
+  experimental_THREAD_ACTION_GROUPS,
+  type PluginThreadActionRegistration,
   experimental_Icon as Icon,
   experimental_InfoSection as InfoSection,
   experimental_THREAD_INFO_SECTION_GROUPS,
@@ -182,10 +184,7 @@ function HeaderButton(props: { label: string; icon: "Plus" | "RotateCcw"; onClic
   );
 }
 
-function PullRequestsSection({
-  threadId,
-  quietWhenEmpty = false,
-}: ExperimentalThreadInfoProps & { quietWhenEmpty?: boolean }) {
+function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
   const { data } = experimental_useRpcKeyedQuery({
     contract: threadPrsRpcContract,
     method: "pullRequests",
@@ -230,8 +229,7 @@ function PullRequestsSection({
           ))}
         </ul>
       ) : (
-        !linking &&
-        !quietWhenEmpty && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
+        !linking && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
       )}
       {own.length > SHOWN && (
         <button
@@ -265,10 +263,51 @@ function PullRequestsSection({
   );
 }
 
-/** In the card beside the conversation: a thread without pull requests shows only the header line. */
+/** In the card beside the conversation: only for threads that have pull requests. */
 function PullRequestsCardSection(props: ExperimentalThreadContextCardProps) {
-  return <PullRequestsSection {...props} quietWhenEmpty />;
+  const { data } = experimental_useRpcKeyedQuery({
+    contract: threadPrsRpcContract,
+    method: "pullRequests",
+    keys: [props.threadId],
+  });
+  if ((data?.[props.threadId]?.pullRequests.length ?? 0) === 0) return null;
+  return <PullRequestsSection {...props} />;
 }
+
+/** "Find pull requests" in every thread menu: scans the thread and re-checks its PRs. */
+function useFindData() {
+  const rpc = useRpc<typeof threadPrsRpcContract>();
+  return useMemo(
+    () => ({
+      find: async (threadId: string) => {
+        const id = toast.loading("Looking for pull requests…");
+        try {
+          await rpc.call("refresh", { threadId });
+          const view = await rpc.call("pullRequests", { keys: [threadId] });
+          const own = view[threadId]?.pullRequests.filter((pr) => pr.role !== "mentioned").length ?? 0;
+          toast.success(own === 0 ? "No pull requests of this thread found." : `${own} pull request${own === 1 ? "" : "s"} of this thread.`, { id });
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Could not look for pull requests.", { id });
+        }
+      },
+    }),
+    [rpc],
+  );
+}
+
+const findPullRequestsAction: PluginThreadActionRegistration<ReturnType<typeof useFindData>> = {
+  id: "find-pull-requests",
+  title: "Find pull requests",
+  icon: "GitPullRequest",
+  group: experimental_THREAD_ACTION_GROUPS.state,
+  order: 60,
+  useData: useFindData,
+  item: ({ thread, data }) => ({
+    label: "Find pull requests",
+    icon: "GitPullRequest",
+    run: () => void data.find(thread.id),
+  }),
+};
 
 export default definePluginApp((app) => {
   // The side panel's Info tab: always there, also in panes too narrow for the card.
@@ -286,4 +325,5 @@ export default definePluginApp((app) => {
     order: 10,
     card: { section: PullRequestsCardSection },
   });
+  app.slots.experimental_threadAction(findPullRequestsAction);
 });
