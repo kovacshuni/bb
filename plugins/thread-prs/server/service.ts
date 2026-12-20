@@ -3,6 +3,7 @@ import {
   decideByRule,
   judgeCase,
   newLink,
+  type KnownPr,
   newPrs,
   type NewPr,
   type RoleDecision,
@@ -214,9 +215,29 @@ export class ThreadPrsService {
     if (undecided.length > 0) {
       const thread = await this.reader.thread(threadId);
       const me = await this.github.viewer();
+      const judging = new Set(undecided.map((pr) => pr.prKey));
+      // What the thread already has, plus what a rule settled in this run.
+      const existing = this.repo
+        .linksOf([threadId])
+        .filter((l) => l.dismissedAt === null && !judging.has(l.prKey));
+      const existingStatuses = this.repo.statuses(existing.map((l) => l.prKey));
+      const known: KnownPr[] = [
+        ...existing.map((l) => ({
+          prKey: l.prKey,
+          title: existingStatuses.get(l.prKey)?.title ?? "",
+          role: l.role,
+          state: existingStatuses.get(l.prKey)?.state ?? null,
+        })),
+        ...[...decided.values()].map(({ decision }) => ({
+          prKey: decision.prKey,
+          title: statuses.get(decision.prKey)?.title ?? "",
+          role: decision.role,
+          state: statuses.get(decision.prKey)?.state ?? null,
+        })),
+      ];
       try {
         const decisions = await this.judge.judge(
-          { title: thread?.title ?? threadId },
+          { title: thread?.title ?? threadId, known },
           undecided.map((pr) => judgeCase(pr, statuses.get(pr.prKey)!, me, thread?.createdAt ?? 0)),
         );
         for (const decision of decisions) decided.set(decision.prKey, { decision, by: "ai" });

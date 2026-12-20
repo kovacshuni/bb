@@ -57,6 +57,14 @@ export function decideByRule(pr: NewPr): RoleDecision | null {
     : null;
 }
 
+/** A PR the thread already has, told to the judge as context. */
+export interface KnownPr {
+  prKey: PrKey;
+  title: string;
+  role: LinkRole;
+  state: PullRequestStatus["state"] | null;
+}
+
 /** What the judge is told about one PR. */
 export interface JudgeCase {
   prKey: PrKey;

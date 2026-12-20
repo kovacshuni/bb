@@ -1,5 +1,5 @@
 import type { ThreadText } from "./detect.js";
-import type { JudgeCase, RoleDecision } from "./linking.js";
+import type { JudgeCase, KnownPr, RoleDecision } from "./linking.js";
 import type {
   Instant,
   LinkRole,
@@ -36,7 +36,11 @@ export interface GitHub {
 
 /** Decides, for PRs no rule settles, whether the thread works on them. */
 export interface RelevanceJudge {
-  judge(thread: { title: string }, cases: readonly JudgeCase[]): Promise<RoleDecision[]>;
+  /** `known`: the thread's pull requests so far, own and mentioned, with their state. */
+  judge(
+    thread: { title: string; known: readonly KnownPr[] },
+    cases: readonly JudgeCase[],
+  ): Promise<RoleDecision[]>;
 }
 
 /** A thread's text as bb stores it. */

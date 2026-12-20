@@ -6,7 +6,7 @@
 // point that variable at an endpoint that does not take the profile's sign-in. THREAD_PRS_API_URL overrides it.
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import type { JudgeCase, RoleDecision } from "../domain/linking.js";
+import type { JudgeCase, KnownPr, RoleDecision } from "../domain/linking.js";
 import type { RelevanceJudge } from "../domain/ports.js";
 
 export const MODEL = "claude-sonnet-5-5";
@@ -40,10 +40,12 @@ updates it, reviews it as its task, or waits for it to be merged as part of its 
 thread refers to it without working on it: an upstream or dependency fix, an example, a related change by someone
 else, a PR that shows up in a log or a list.
 
-You get the thread's title and, for each pull request, GitHub's facts (title, author, whether the author is the
+You get the thread's title, the pull requests the thread already has (whether each is its own or only mentioned,
+and its state), and, for each pull request to decide, GitHub's facts (title, author, whether the author is the
 person, whether it was opened after the thread started, its branch) and the places in the thread where it appears:
 the text around it and what kind of text that was (the person's message, the agent's message, a command, a
-command's output, a tool result). Decide every pull request you are given, with one short sentence of reason.`;
+command's output, a tool result). Use the thread's existing pull requests as context. Decide every pull request
+you are given, with one short sentence of reason.`;
 
 const SCHEMA = {
   type: "object",
@@ -79,7 +81,10 @@ const answerSchema = z.object({
 export class JudgeError extends Error {}
 
 export class ClaudeRelevanceJudge implements RelevanceJudge {
-  async judge(thread: { title: string }, cases: readonly JudgeCase[]): Promise<RoleDecision[]> {
+  async judge(
+    thread: { title: string; known: readonly KnownPr[] },
+    cases: readonly JudgeCase[],
+  ): Promise<RoleDecision[]> {
     if (cases.length === 0) return [];
     let response;
     try {
@@ -93,7 +98,7 @@ export class ClaudeRelevanceJudge implements RelevanceJudge {
         messages: [
           {
             role: "user",
-            content: `<thread_title>${thread.title}</thread_title>\n\n<pull_requests>\n${JSON.stringify(cases, null, 1)}\n</pull_requests>\n\nDecide each pull request by its prKey.`,
+            content: `<thread_title>${thread.title}</thread_title>\n\n<thread_pull_requests>\n${JSON.stringify(thread.known, null, 1)}\n</thread_pull_requests>\n\n<pull_requests_to_decide>\n${JSON.stringify(cases, null, 1)}\n</pull_requests_to_decide>\n\nDecide each pull request to decide by its prKey.`,
           },
         ],
       });
