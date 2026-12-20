@@ -21,11 +21,9 @@ import {
   type PreferenceValues,
 } from "./shared/preferences.js";
 import {
-  DONE_FOR_NOW_CHANGED_CHANNEL,
-  doneForNowMapSchema,
-  MAX_DONE_FOR_NOW_BATCH,
-  type DoneForNowMap,
-} from "./shared/done-for-now.js";
+  attentionRpcMethods,
+  createAttentionServer,
+} from "./attention/server/entrypoints.js"; // hunors-left-sidebar
 
 const PREFERENCE_KV_PREFIX = "preference:";
 const MIGRATION_KV_KEY = "migration:ui-preferences:v1";
@@ -61,69 +59,8 @@ export const threadListRpcContract = defineRpcContract({
     input: z.object({ key: preferenceKeySchema }).strict(),
     output: z.object({ key: preferenceKeySchema, value: z.unknown() }).strict(),
   },
-  listDoneForNow: {
-    input: z.null(),
-    output: z.object({ doneForNow: doneForNowMapSchema }).strict(),
-  },
-  setDoneForNow: {
-    input: z
-      .object({
-        threadIds: z
-          .array(z.string().min(1))
-          .min(1)
-          .max(MAX_DONE_FOR_NOW_BATCH),
-        doneForNow: z.boolean(),
-      })
-      .strict(),
-    output: z.object({ doneForNow: doneForNowMapSchema }).strict(),
-  },
+  ...attentionRpcMethods, // hunors-left-sidebar
 });
-
-const DONE_FOR_NOW_KV_KEY = "done-for-now:v1";
-
-export function createDoneForNowStore(bb: BbPluginApi) {
-  // kv has no transactions: serialize read-modify-write in this process.
-  let queue: Promise<unknown> = Promise.resolve();
-
-  async function read(): Promise<DoneForNowMap> {
-    const stored = await bb.storage.kv.get<unknown>(DONE_FOR_NOW_KV_KEY);
-    const parsed = doneForNowMapSchema.safeParse(stored ?? {});
-    if (parsed.success) return parsed.data;
-    bb.log.warn(`stored done-for-now set is invalid; starting empty`);
-    return {};
-  }
-
-  function set(
-    threadIds: readonly string[],
-    doneForNow: boolean,
-  ): Promise<DoneForNowMap> {
-    const run = queue.then(async () => {
-      const current = await read();
-      const now = new Date().toISOString();
-      let changed = false;
-      for (const threadId of threadIds) {
-        if (doneForNow && current[threadId] === undefined) {
-          current[threadId] = now;
-          changed = true;
-        } else if (!doneForNow && current[threadId] !== undefined) {
-          delete current[threadId];
-          changed = true;
-        }
-      }
-      if (changed) {
-        await bb.storage.kv.set(DONE_FOR_NOW_KV_KEY, current);
-        bb.realtime.publish(DONE_FOR_NOW_CHANGED_CHANNEL, {
-          doneForNow: current,
-        });
-      }
-      return current;
-    });
-    queue = run.catch(() => undefined);
-    return run;
-  }
-
-  return { read, set };
-}
 
 function kvKey(key: PreferenceKey): string {
   return `${PREFERENCE_KV_PREFIX}${key}`;
@@ -262,7 +199,7 @@ const JSON_OPTION = {
 
 export default async function threadListPlugin(bb: BbPluginApi) {
   const store = createPreferenceStore(bb);
-  const doneForNowStore = createDoneForNowStore(bb);
+  const attention = await createAttentionServer(bb); // hunors-left-sidebar
 
   bb.rpc.register(threadListRpcContract, {
     async listPreferences() {
@@ -274,12 +211,7 @@ export default async function threadListPlugin(bb: BbPluginApi) {
     async resetPreference({ key }) {
       return { key, value: await store.reset(key) };
     },
-    async listDoneForNow() {
-      return { doneForNow: await doneForNowStore.read() };
-    },
-    async setDoneForNow({ threadIds, doneForNow }) {
-      return { doneForNow: await doneForNowStore.set(threadIds, doneForNow) };
-    },
+    ...attention.rpcHandlers, // hunors-left-sidebar
   });
 
   bb.cli.register(
@@ -290,6 +222,7 @@ export default async function threadListPlugin(bb: BbPluginApi) {
       description:
         "Organization mode, sort, section order, hidden groups, and collapsed groups for bb's sidebar thread list. Values are JSON; a bare word is read as a string.",
       commands: {
+        ...attention.cliCommands, // hunors-left-sidebar
         "prefs list": cliCommand({
           summary: "List every preference and its current value",
           options: { json: JSON_OPTION },
@@ -378,96 +311,9 @@ export default async function threadListPlugin(bb: BbPluginApi) {
             };
           },
         }),
-        done: cliCommand({
-          summary:
-            "Mark threads done for now: grey provider icon, not waiting for you",
-          positionals: [
-            {
-              name: "threadIds",
-              description: "Thread ids to mark done for now",
-              required: true,
-              variadic: true,
-            },
-          ],
-          options: { json: JSON_OPTION },
-          async run(input) {
-            return setDoneForNowCli(
-              input.positionals.threadIds,
-              true,
-              input.options.json,
-            );
-          },
-        }),
-        undone: cliCommand({
-          summary: "Mark threads as needing you again: colored provider icon",
-          positionals: [
-            {
-              name: "threadIds",
-              description: "Thread ids that need you again",
-              required: true,
-              variadic: true,
-            },
-          ],
-          options: { json: JSON_OPTION },
-          async run(input) {
-            return setDoneForNowCli(
-              input.positionals.threadIds,
-              false,
-              input.options.json,
-            );
-          },
-        }),
-        "list-done": cliCommand({
-          summary: "List thread ids that are done for now",
-          options: { json: JSON_OPTION },
-          async run(input) {
-            const doneForNow = await doneForNowStore.read();
-            const ids = Object.keys(doneForNow);
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? JSON.stringify({ doneForNow })
-                : ids.length === 0
-                  ? "No threads are done for now."
-                  : ids
-                      .map((id) => `${id}  done for now since ${doneForNow[id]}`)
-                      .join("\n"),
-            };
-          },
-        }),
       },
     }),
   );
-
-  async function setDoneForNowCli(
-    raw: string | readonly string[] | undefined,
-    doneForNow: boolean,
-    json: boolean | undefined,
-  ) {
-    const threadIds = (Array.isArray(raw) ? raw : raw ? [raw] : [])
-      .map((id) => id.trim())
-      .filter((id) => id.length > 0);
-    if (threadIds.length === 0) {
-      throw new PluginCliError("Give at least one thread id.", {
-        code: "missing_thread_ids",
-      });
-    }
-    if (threadIds.length > MAX_DONE_FOR_NOW_BATCH) {
-      throw new PluginCliError(
-        `At most ${MAX_DONE_FOR_NOW_BATCH} thread ids at once.`,
-        { code: "too_many_thread_ids" },
-      );
-    }
-    const result = await doneForNowStore.set(threadIds, doneForNow);
-    return {
-      exitCode: 0,
-      stdout: json
-        ? JSON.stringify({ doneForNow: result })
-        : doneForNow
-          ? `Marked ${threadIds.length} thread(s) done for now.`
-          : `Marked ${threadIds.length} thread(s) as needing you again.`,
-    };
-  }
 
   const { migrated } = await migrateFromUiPreferences(bb);
   if (migrated.length > 0) {

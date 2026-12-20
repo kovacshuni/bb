@@ -4,12 +4,12 @@ import {
   type ExperimentalThreadInfoProps,
 } from "@get-bb/plugin-sdk/app";
 import { Switch } from "@/components/ui/switch";
-import { useIsDoneForNow, useSetDoneForNow } from "./doneForNowStore.js";
+import { useAttentionById, useAttentionCommands } from "../readModel.js";
 
 /** "Done for now" switch in the right sidebar's Info tab. */
 export function DoneForNowInfoRow({ threadId }: ExperimentalThreadInfoProps) {
-  const isDone = useIsDoneForNow(threadId);
-  const setDoneForNow = useSetDoneForNow();
+  const isDone = useAttentionById(threadId) === "done-for-now";
+  const commands = useAttentionCommands();
   return (
     <DetailRow label="Done for now" icon={isDone ? "Pause" : "Play"}>
       <span className="flex items-center gap-2">
@@ -17,7 +17,10 @@ export function DoneForNowInfoRow({ threadId }: ExperimentalThreadInfoProps) {
           checked={isDone}
           aria-label="Done for now"
           onCheckedChange={(next) => {
-            void setDoneForNow([threadId], next).catch(() => {
+            const done = next
+              ? commands.markDoneForNow([threadId])
+              : commands.markNeedsMe([threadId]);
+            void done.catch(() => {
               toast.error(
                 next
                   ? "Failed to mark done for now."

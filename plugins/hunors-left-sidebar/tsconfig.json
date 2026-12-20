@@ -24,6 +24,8 @@
     "app/**/*.ts",
     "app/**/*.tsx",
     "shared/**/*.ts",
+    "attention/**/*.ts",
+    "attention/**/*.tsx",
     "vitest.config.ts"
   ]
 }

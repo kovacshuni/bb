@@ -1,6 +1,5 @@
 import {
   definePluginApp,
-  experimental_THREAD_INFO_ROW_GROUPS,
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import { CompactViewportOverrideProvider } from "@/components/ui/hooks/use-compact-viewport";
@@ -8,11 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { PreferencesSync } from "./app/preferences/PreferencesSync.js";
 import { ProjectList } from "./app/list/ProjectList.js";
 import { useSidebarThreadReveal } from "./app/list/useSidebarThreadReveal.js";
-import {
-  doneForNowAction,
-  subThreadsDoneForNowAction,
-} from "./app/done-for-now/doneForNowActions.js";
-import { DoneForNowInfoRow } from "./app/done-for-now/DoneForNowInfoRow.js";
+import { registerAttention } from "./attention/app/register.js"; // hunors-left-sidebar
 import { ThreadSelectionProvider } from "./app/selection/threadSelection.js";
 import { SidebarScrollAreaProvider } from "./app/ui/sidebar.js";
 
@@ -46,21 +41,14 @@ function ThreadListReveal() {
 }
 
 export default definePluginApp((app) => {
+  // hunors-left-sidebar: own id and title; "Move to section" stays with bb's
+  // bundled Thread list, which keeps registering it.
   app.slots.experimental_threadList({
     id: "hunors-left-sidebar",
     title: "Hunor's left sidebar",
     description:
-      "bb's thread list, where threads done for now show a grey provider icon.",
+      "bb's thread list; threads done for now show a grey provider icon.",
     component: ThreadList,
   });
-  // bb's bundled Thread list keeps registering "Move to section"; registering
-  // it here too would show it twice in every thread menu.
-  app.slots.experimental_threadAction(doneForNowAction);
-  app.slots.experimental_threadAction(subThreadsDoneForNowAction);
-  app.slots.experimental_threadInfoRow({
-    id: "done-for-now",
-    group: experimental_THREAD_INFO_ROW_GROUPS.thread,
-    order: 90,
-    component: DoneForNowInfoRow,
-  });
+  registerAttention(app);
 });

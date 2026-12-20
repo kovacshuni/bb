@@ -108,7 +108,7 @@ import {
   ThreadRowActionsEditor,
   focusFirstRowActionSlot,
 } from "../list/ThreadRowActionsCustomize.js";
-import { useIsDoneForNow } from "../done-for-now/doneForNowStore.js";
+import { useAttention } from "../../attention/app/readModel.js"; // hunors-left-sidebar
 
 const SIDEBAR_TITLE_DOUBLE_CLICK_MS = 400;
 
@@ -333,7 +333,7 @@ function ThreadRowComponent({
     : undefined;
   const shortcut = useSidebarThreadShortcut(thread.id);
   const pluginThreadRowStatus = useSidebarThreadRowStatus(thread.id);
-  const isDoneForNow = useIsDoneForNow(thread.id);
+  const isDoneForNow = useAttention(thread) === "done-for-now"; // hunors-left-sidebar
   const { hasUnsubmittedDraft: hasComposerDraft } = useSidebarThreadDraft(
     thread.id,
   );
@@ -606,16 +606,11 @@ function ThreadRowComponent({
                 <TooltipTrigger asChild>
                   <span
                     data-sidebar-thread-provider={provider.id}
-                    data-sidebar-thread-done-for-now={isDoneForNow ? "" : undefined}
                     role="img"
-                    aria-label={
-                      isDoneForNow
-                        ? `${provider.displayName}, done for now`
-                        : provider.displayName
-                    }
+                    aria-label={provider.displayName}
                     className={cn(
                       "pointer-events-auto relative z-[31] flex size-4 shrink-0 items-center justify-center mr-2 text-muted-foreground",
-                      isDoneForNow && "opacity-40 grayscale",
+                      isDoneForNow && "opacity-40 grayscale", // hunors-left-sidebar
                     )}
                     onClick={(event) => {
                       event.preventDefault();
@@ -631,9 +626,7 @@ function ThreadRowComponent({
                   </span>
                 </TooltipTrigger>
                 <TooltipContent side="top">
-                  {isDoneForNow
-                    ? `${provider.displayName} · done for now`
-                    : provider.displayName}
+                  {provider.displayName}
                 </TooltipContent>
               </Tooltip>
             ) : null}
