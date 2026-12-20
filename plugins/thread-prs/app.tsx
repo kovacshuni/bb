@@ -6,6 +6,7 @@ import {
   experimental_THREAD_INFO_SECTION_GROUPS,
   experimental_useRpcKeyedQuery,
   useRpc,
+  type ExperimentalThreadContextCardProps,
   type ExperimentalThreadInfoProps,
 } from "@get-bb/plugin-sdk/app";
 import { threadPrsRpcContract } from "./server/contract.js";
@@ -129,7 +130,10 @@ function LinkField({ threadId }: { threadId: string }) {
   );
 }
 
-function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
+function PullRequestsSection({
+  threadId,
+  hideWhenEmpty = false,
+}: ExperimentalThreadInfoProps & { hideWhenEmpty?: boolean }) {
   const { data } = experimental_useRpcKeyedQuery({
     contract: threadPrsRpcContract,
     method: "pullRequests",
@@ -142,6 +146,7 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
   const prs = view?.pullRequests ?? [];
   const own = prs.filter((pr) => pr.role !== "mentioned");
   const mentioned = prs.filter((pr) => pr.role === "mentioned");
+  if (hideWhenEmpty && prs.length === 0) return null;
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -200,11 +205,25 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
   );
 }
 
+/** In the card beside the conversation: only for threads that have pull requests. */
+function PullRequestsCardSection(props: ExperimentalThreadContextCardProps) {
+  return <PullRequestsSection {...props} hideWhenEmpty />;
+}
+
 export default definePluginApp((app) => {
+  // The side panel's Info tab: always there, also in panes too narrow for the card.
   app.slots.experimental_threadInfoSection({
     id: "pull-requests",
     group: experimental_THREAD_INFO_SECTION_GROUPS.related,
     order: 10,
     component: PullRequestsSection,
+  });
+  // The thread context card at the conversation's upper right.
+  app.slots.experimental_threadContextItem({
+    id: "pull-requests",
+    title: "Pull requests",
+    group: experimental_THREAD_INFO_SECTION_GROUPS.related,
+    order: 10,
+    card: { section: PullRequestsCardSection },
   });
 });
