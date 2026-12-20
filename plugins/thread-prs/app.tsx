@@ -9,7 +9,6 @@ import {
   experimental_THREAD_INFO_SECTION_GROUPS,
   experimental_useRpcKeyedQuery,
   useRpc,
-  type ExperimentalThreadContextCardProps,
   type ExperimentalThreadInfoProps,
 } from "@get-bb/plugin-sdk/app";
 import {
@@ -198,6 +197,8 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
   const prs = data?.[threadId]?.pullRequests ?? [];
   const own = prs.filter((pr) => pr.role !== "mentioned");
   const mentioned = prs.filter((pr) => pr.role === "mentioned");
+  // No pull requests, no section: the thread menu finds or links the first one.
+  if (prs.length === 0) return null;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -222,14 +223,12 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
       }
     >
       {linking && <LinkField threadId={threadId} onDone={() => setLinking(false)} />}
-      {own.length > 0 ? (
+      {own.length > 0 && (
         <ul className="m-0 p-0">
           {shown.map((pr) => (
             <PrRow key={pr.prKey} pr={pr} threadId={threadId} />
           ))}
         </ul>
-      ) : (
-        !linking && <p className="m-0 px-1 text-xs text-muted-foreground">No pull requests yet.</p>
       )}
       {own.length > SHOWN && (
         <button
@@ -263,54 +262,73 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
   );
 }
 
-/** In the card beside the conversation: only for threads that have pull requests. */
-function PullRequestsCardSection(props: ExperimentalThreadContextCardProps) {
-  const { data } = experimental_useRpcKeyedQuery({
-    contract: threadPrsRpcContract,
-    method: "pullRequests",
-    keys: [props.threadId],
-  });
-  if ((data?.[props.threadId]?.pullRequests.length ?? 0) === 0) return null;
-  return <PullRequestsSection {...props} />;
-}
-
-/** "Find pull requests" in every thread menu: scans the thread and re-checks its PRs. */
-function useFindData() {
+/** "Pull requests ▸" in every thread menu: how a thread gets its first one. */
+function useMenuData() {
   const rpc = useRpc<typeof threadPrsRpcContract>();
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const ownCount = async (threadId: string) => {
+      const view = await rpc.call("pullRequests", { keys: [threadId] });
+      return view[threadId]?.pullRequests.filter((pr) => pr.role !== "mentioned").length ?? 0;
+    };
+    return {
       find: async (threadId: string) => {
         const id = toast.loading("Looking for pull requests…");
         try {
           await rpc.call("refresh", { threadId });
-          const view = await rpc.call("pullRequests", { keys: [threadId] });
-          const own = view[threadId]?.pullRequests.filter((pr) => pr.role !== "mentioned").length ?? 0;
-          toast.success(own === 0 ? "No pull requests of this thread found." : `${own} pull request${own === 1 ? "" : "s"} of this thread.`, { id });
+          const own = await ownCount(threadId);
+          toast.success(
+            own === 0
+              ? "No pull requests of this thread found."
+              : `${own} pull request${own === 1 ? "" : "s"} of this thread.`,
+            { id },
+          );
         } catch (e) {
           toast.error(e instanceof Error ? e.message : "Could not look for pull requests.", { id });
         }
       },
-    }),
-    [rpc],
-  );
+      linkFromClipboard: async (threadId: string) => {
+        try {
+          const text = (await navigator.clipboard.readText()).trim();
+          if (!text) {
+            toast.error("The clipboard is empty: copy a pull request link first.");
+            return;
+          }
+          const { prKey } = await rpc.call("link", { threadId, reference: text });
+          toast.success(`Linked ${prKey.replace(/^github\.com\//, "")}.`);
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Could not link it.");
+        }
+      },
+    };
+  }, [rpc]);
 }
 
-const findPullRequestsAction: PluginThreadActionRegistration<ReturnType<typeof useFindData>> = {
-  id: "find-pull-requests",
-  title: "Find pull requests",
+const pullRequestsAction: PluginThreadActionRegistration<ReturnType<typeof useMenuData>> = {
+  id: "pull-requests",
+  title: "Pull requests",
   icon: "GitPullRequest",
   group: experimental_THREAD_ACTION_GROUPS.state,
   order: 60,
-  useData: useFindData,
+  useData: useMenuData,
   item: ({ thread, data }) => ({
-    label: "Find pull requests",
+    label: "Pull requests",
     icon: "GitPullRequest",
-    run: () => void data.find(thread.id),
+    choices: {
+      items: [
+        { id: "find", label: "Find in this thread" },
+        { id: "clipboard", label: "Link from clipboard" },
+      ],
+    },
+    run: ({ value }) => {
+      if (value === "clipboard") void data.linkFromClipboard(thread.id);
+      else void data.find(thread.id);
+    },
   }),
 };
 
 export default definePluginApp((app) => {
-  // The side panel's Info tab: always there, also in panes too narrow for the card.
+  // Both places show the section only for threads that have pull requests.
+  // The side panel's Info tab, also for panes too narrow for the card.
   app.slots.experimental_threadInfoSection({
     id: "pull-requests",
     group: experimental_THREAD_INFO_SECTION_GROUPS.related,
@@ -323,7 +341,7 @@ export default definePluginApp((app) => {
     title: "Pull requests",
     group: experimental_THREAD_INFO_SECTION_GROUPS.related,
     order: 10,
-    card: { section: PullRequestsCardSection },
+    card: { section: PullRequestsSection },
   });
-  app.slots.experimental_threadAction(findPullRequestsAction);
+  app.slots.experimental_threadAction(pullRequestsAction);
 });
