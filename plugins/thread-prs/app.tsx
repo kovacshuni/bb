@@ -135,13 +135,39 @@ function PullRequestsSection({ threadId }: ExperimentalThreadInfoProps) {
     method: "pullRequests",
     keys: [threadId],
   });
+  const rpc = useRpc<typeof threadPrsRpcContract>();
   const [showMentioned, setShowMentioned] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const view = data?.[threadId];
   const prs = view?.pullRequests ?? [];
   const own = prs.filter((pr) => pr.role !== "mentioned");
   const mentioned = prs.filter((pr) => pr.role === "mentioned");
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await rpc.call("refresh", { threadId });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not refresh.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
   return (
-    <InfoSection label="Pull requests" count={own.length || undefined}>
+    <InfoSection
+      label="Pull requests"
+      count={own.length || undefined}
+      trailing={
+        <button
+          type="button"
+          className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+          title="Re-check now: new messages, unsure ones, and every PR's status"
+          disabled={refreshing}
+          onClick={() => void refresh()}
+        >
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      }
+    >
       {own.length > 0 ? (
         <ul>
           {own.map((pr) => (

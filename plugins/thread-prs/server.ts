@@ -15,7 +15,6 @@ import { threadPrsRpcContract, threadTag } from "./server/contract.js";
 export { threadPrsRpcContract } from "./server/contract.js";
 
 const POLL_TICK_MS = 15_000;
-const RETRY_UNSURE_EVERY_TICKS = 40; // about every 10 minutes
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -95,23 +94,27 @@ export default function threadPrsPlugin(bb: BbPluginApi) {
         return refusal(e);
       }
     },
-    async rescan({ threadId }) {
-      await service.scanThread(threadId, true);
+    async refresh({ threadId }) {
+      try {
+        await service.refreshThread(threadId);
+      } catch (e) {
+        throw new experimental_PluginRpcRefusal({
+          code: "conflict",
+          message: e instanceof Error ? e.message : String(e),
+        });
+      }
       return { ok: true as const };
     },
   });
 
   bb.background.service("poll", {
     async start(signal) {
-      let tick = 0;
       while (!signal.aborted) {
         try {
           await service.poll();
-          if (tick % RETRY_UNSURE_EVERY_TICKS === 0) await service.retryUnsure();
         } catch (e) {
           bb.log.warn(`polling pull requests failed: ${e instanceof Error ? e.message : String(e)}`);
         }
-        tick += 1;
         await sleep(POLL_TICK_MS, signal);
       }
     },

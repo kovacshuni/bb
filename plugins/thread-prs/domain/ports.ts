@@ -16,8 +16,6 @@ export interface Repository {
   linksOfPrs(prKeys: readonly PrKey[]): PullRequestLink[];
   saveLink(link: PullRequestLink): void;
   deleteLink(threadId: ThreadId, prKey: PrKey): void;
-  /** Links still waiting for a judge decision. */
-  unsureLinks(limit: number): PullRequestLink[];
 
   statuses(prKeys: readonly PrKey[]): Map<PrKey, PullRequestStatus>;
   saveStatus(status: PullRequestStatus): void;

@@ -238,20 +238,41 @@ export class ThreadPrsService {
     this.notifier.threadsChanged([threadId]);
   }
 
-  /** Judges links left unsure (the Claude API was unreachable), from the thread's texts. */
-  async retryUnsure(): Promise<void> {
-    const unsure = this.repo.unsureLinks(50);
-    const byThread = new Map<ThreadId, PullRequestLink[]>();
-    for (const link of unsure) byThread.set(link.threadId, [...(byThread.get(link.threadId) ?? []), link]);
-    for (const [threadId, links] of byThread) {
-      const keys = new Set(links.map((l) => l.prKey));
-      const { texts } = await this.reader.textsSince(threadId, 0);
-      const prs = newPrs(findCandidates(texts), []).filter((pr) => keys.has(pr.prKey));
-      const statuses = this.repo.statuses([...keys]);
-      const known = prs.filter((pr) => statuses.has(pr.prKey));
-      if (known.length === 0) continue;
-      await this.decideAndLink(threadId, known, statuses);
+  /**
+   * The Refresh button: scan what is new, judge again what was left unsure
+   * (the Claude API was unreachable), and fetch every linked PR's status now.
+   */
+  async refreshThread(threadId: ThreadId): Promise<void> {
+    await this.scanThread(threadId);
+    await this.rejudgeUnsure(threadId);
+    const keys = this.repo
+      .linksOf([threadId])
+      .filter((l) => l.dismissedAt === null)
+      .map((l) => l.prKey);
+    if (keys.length > 0) {
+      const fetched = await this.github.fetch(
+        keys.map((key) => parsePrKey(key)).filter((r) => r !== null),
+        this.now(),
+      );
+      for (const status of fetched.values()) if (status) this.saveFetched(status);
     }
+    this.notifier.threadsChanged([threadId]);
+  }
+
+  private async rejudgeUnsure(threadId: ThreadId): Promise<void> {
+    const keys = new Set(
+      this.repo
+        .linksOf([threadId])
+        .filter((l) => l.role === "unsure" && l.dismissedAt === null)
+        .map((l) => l.prKey),
+    );
+    if (keys.size === 0) return;
+    const { texts } = await this.reader.textsSince(threadId, 0);
+    const statuses = this.repo.statuses([...keys]);
+    const prs = newPrs(findCandidates(texts), []).filter(
+      (pr) => keys.has(pr.prKey) && statuses.has(pr.prKey),
+    );
+    await this.decideAndLink(threadId, prs, statuses);
   }
 
   // ---- polling ----

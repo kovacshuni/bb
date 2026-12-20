@@ -166,16 +166,6 @@ export class SqliteRepository implements Repository {
       .run(threadId, prKey);
   }
 
-  unsureLinks(limit: number): PullRequestLink[] {
-    return (
-      this.db
-        .prepare(
-          `SELECT * FROM thread_pull_requests WHERE role = 'unsure' AND dismissed_at IS NULL LIMIT ?`,
-        )
-        .all(limit) as LinkRow[]
-    ).map(toLink);
-  }
-
   statuses(prKeys: readonly PrKey[]): Map<PrKey, PullRequestStatus> {
     if (prKeys.length === 0) return new Map();
     const rows = this.db

@@ -81,8 +81,9 @@ export const threadPrsRpcContract = defineRpcContract({
     input: threadPr.extend({ role: z.enum(["ours", "mentioned"]) }).strict(),
     output: ok,
   },
-  rescan: {
-    experimental_description: "Scan the whole thread again for pull request references.",
+  refresh: {
+    experimental_description:
+      "Re-check the thread now: scan new messages, judge again what was left unsure, and fetch every linked pull request's status.",
     input: z.object({ threadId: z.string().min(1) }).strict(),
     output: ok,
   },
