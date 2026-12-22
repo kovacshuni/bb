@@ -11,7 +11,7 @@ export function DoneForNowInfoRow({ threadId }: ExperimentalThreadInfoProps) {
   const isDone = useAttentionById(threadId) === "done-for-now";
   const commands = useAttentionCommands();
   return (
-    <DetailRow label="Done for now" icon={isDone ? "Pause" : "Play"}>
+    <DetailRow label="Done for now" icon={isDone ? "MailOpen" : "Mail"}>
       <span className="flex items-center gap-2">
         <Switch
           checked={isDone}
