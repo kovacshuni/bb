@@ -55,7 +55,7 @@ function report(promise: Promise<void>, failure: string): void {
 export const doneForNowAction: PluginThreadActionRegistration<ActionData> = {
   id: "done-for-now",
   title: "Done for now / Needs me again",
-  icon: "Pause",
+  icon: "MailOpen",
   group: experimental_THREAD_ACTION_GROUPS.state,
   order: 40,
   useData: useActionData,
@@ -66,7 +66,7 @@ export const doneForNowAction: PluginThreadActionRegistration<ActionData> = {
       detail: isDone
         ? "Colored icon: waiting for you"
         : "Grey icon until something new happens",
-      icon: isDone ? "Play" : "Pause",
+      icon: isDone ? "Mail" : "MailOpen",
       run: () =>
         isDone
           ? report(
@@ -84,7 +84,7 @@ export const doneForNowAction: PluginThreadActionRegistration<ActionData> = {
     const allDone = ids.every((id) => data.attentionOf(id) === "done-for-now");
     return {
       label: allDone ? "Needs me again" : "Done for now",
-      icon: allDone ? "Play" : "Pause",
+      icon: allDone ? "Mail" : "MailOpen",
       run: () =>
         allDone
           ? report(
@@ -103,7 +103,7 @@ export const subThreadsDoneForNowAction: PluginThreadActionRegistration<ActionDa
   {
     id: "sub-threads-done-for-now",
     title: "All sub-threads done for now",
-    icon: "Pause",
+    icon: "MailOpen",
     group: experimental_THREAD_ACTION_GROUPS.state,
     order: 41,
     useData: useActionData,
@@ -118,7 +118,7 @@ export const subThreadsDoneForNowAction: PluginThreadActionRegistration<ActionDa
           ? "All sub-threads need me again"
           : "All sub-threads done for now",
         detail: `${ids.length} sub-thread${ids.length === 1 ? "" : "s"}`,
-        icon: allDone ? "Play" : "Pause",
+        icon: allDone ? "Mail" : "MailOpen",
         run: () =>
           allDone
             ? report(
