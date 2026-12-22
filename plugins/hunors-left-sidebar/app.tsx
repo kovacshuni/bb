@@ -8,6 +8,7 @@ import { PreferencesSync } from "./app/preferences/PreferencesSync.js";
 import { ProjectList } from "./app/list/ProjectList.js";
 import { useSidebarThreadReveal } from "./app/list/useSidebarThreadReveal.js";
 import { registerAttention } from "./attention/app/register.js"; // hunors-left-sidebar
+import { HomeRecentsStyle } from "./attention/app/ui/HomeRecentsStyle.js"; // hunors-left-sidebar
 import { ThreadSelectionProvider } from "./app/selection/threadSelection.js";
 import { SidebarScrollAreaProvider } from "./app/ui/sidebar.js";
 
@@ -23,6 +24,7 @@ function ThreadList({
         <TooltipProvider>
           <PreferencesSync />
           <ThreadListReveal />
+          {isCompactViewport ? <HomeRecentsStyle /> : null /* hunors-left-sidebar */}
           <ThreadSelectionProvider activeThreadId={activeThreadId}>
             <ProjectList
               activeThreadId={activeThreadId}
